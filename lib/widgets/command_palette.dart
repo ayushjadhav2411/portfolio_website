@@ -3,30 +3,12 @@ import 'package:flutter/services.dart';
 import '../core/telemetry_engine.dart';
 import '../data/portfolio_data.dart';
 
-class CommandAction {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final String shortcut;
-  final VoidCallback onExecute;
-
-  CommandAction({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.shortcut,
-    required this.onExecute,
-  });
-}
-
 class CommandPaletteDialog extends StatefulWidget {
-  final Color accentColor;
   final VoidCallback onToggleTheme;
   final void Function(ProjectItem project) onOpenProject;
 
   const CommandPaletteDialog({
     super.key,
-    required this.accentColor,
     required this.onToggleTheme,
     required this.onOpenProject,
   });
@@ -36,182 +18,151 @@ class CommandPaletteDialog extends StatefulWidget {
 }
 
 class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
-  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
-
-  List<CommandAction> get _allActions {
-    final telemetry = TelemetryEngine.instance;
-    return [
-      CommandAction(
-        title: 'Toggle Backend X-Ray Machine Mode',
-        subtitle: 'Inspect live execution logs, JSON heap & data pipeline',
-        icon: Icons.memory_rounded,
-        shortcut: 'Ctrl + B',
-        onExecute: () => telemetry.toggleXrayMode(trigger: 'Command Palette'),
-      ),
-      CommandAction(
-        title: 'Toggle Judge Quick-Scan Mode',
-        subtitle: 'Condense dashboard into a 30-second executive brief',
-        icon: Icons.bolt_rounded,
-        shortcut: 'QUICK',
-        onExecute: () => telemetry.toggleQuickScanMode(),
-      ),
-      CommandAction(
-        title: 'Open Project: Gym Management App',
-        subtitle: 'QR check-ins, automated renewal tracking & trainer dashboard',
-        icon: Icons.fitness_center_rounded,
-        shortcut: 'PROJ 1',
-        onExecute: () => widget.onOpenProject(PortfolioData.projects[0]),
-      ),
-      CommandAction(
-        title: 'Open Project: Poojari Booking & Pooja Samagri Platform',
-        subtitle: 'Ritual Pandit scheduling + 1-click Samagri kit commerce',
-        icon: Icons.temple_hindu_rounded,
-        shortcut: 'PROJ 2',
-        onExecute: () => widget.onOpenProject(PortfolioData.projects[1]),
-      ),
-      CommandAction(
-        title: 'Open Project: Study Room Management App',
-        subtitle: 'Interactive floor seat map, shift passes & QR study logs',
-        icon: Icons.menu_book_rounded,
-        shortcut: 'PROJ 3',
-        onExecute: () => widget.onOpenProject(PortfolioData.projects[2]),
-      ),
-      CommandAction(
-        title: 'Copy Developer Email Address',
-        subtitle: PortfolioData.email,
-        icon: Icons.copy_rounded,
-        shortcut: '0ms',
-        onExecute: () {
-          Clipboard.setData(const ClipboardData(text: PortfolioData.email));
-          telemetry.log(
-            channel: LogChannel.systemAction,
-            action: 'Clipboard.setData("${PortfolioData.email}")',
-            detail: 'Copied email via Command Palette',
-            latency: '0.1ms',
-            payloadSize: '32 B',
-          );
-        },
-      ),
-      CommandAction(
-        title: 'Go to Overview Dashboard',
-        subtitle: 'Bento grid summary, live stats & interactive sandbox',
-        icon: Icons.dashboard_rounded,
-        shortcut: 'TAB 1',
-        onExecute: () => telemetry.setTab(0),
-      ),
-      CommandAction(
-        title: 'Go to All Projects',
-        subtitle: 'Explore UI previews & system architecture diagrams',
-        icon: Icons.apps_rounded,
-        shortcut: 'TAB 2',
-        onExecute: () => telemetry.setTab(1),
-      ),
-      CommandAction(
-        title: 'Go to System Architecture & Tech Stack',
-        subtitle: 'Inspect engineering decisions & performance strategy',
-        icon: Icons.account_tree_rounded,
-        shortcut: 'TAB 3',
-        onExecute: () => telemetry.setTab(2),
-      ),
-      CommandAction(
-        title: 'Switch Dark / Light Theme',
-        subtitle: 'Toggle adaptive surface palette',
-        icon: Icons.brightness_6_rounded,
-        shortcut: 'THEME',
-        onExecute: widget.onToggleTheme,
-      ),
-    ];
-  }
 
   @override
   void dispose() {
-    _searchController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final filtered = _allActions.where((a) {
-      if (_query.isEmpty) return true;
-      final q = _query.toLowerCase();
-      return a.title.toLowerCase().contains(q) || a.subtitle.toLowerCase().contains(q);
-    }).toList();
+    final bg = isDark ? const Color(0xFF161D19) : const Color(0xFFEEF6EE);
+    final primary = isDark ? const Color(0xFF4EDEA3) : const Color(0xFF006C49);
+    final outline = isDark ? const Color(0xFF3C4A42) : const Color(0xFFBBCABF);
+    final telemetry = TelemetryEngine.instance;
+
+    final items = [
+      (
+        'Toggle Backend Mode (Machine Inspector)',
+        'Ctrl+B',
+        Icons.memory,
+        () => telemetry.toggleBackendMode(),
+      ),
+      (
+        'Go to Overview',
+        'TAB 1',
+        Icons.dashboard_outlined,
+        () => telemetry.switchTabByKey('overview'),
+      ),
+      (
+        'Go to Projects (3)',
+        'TAB 2',
+        Icons.folder_outlined,
+        () => telemetry.switchTabByKey('projects'),
+      ),
+      (
+        'Go to Engineering Lab',
+        'TAB 3',
+        Icons.science_outlined,
+        () => telemetry.switchTabByKey('lab'),
+      ),
+      (
+        'Go to Experience & Stack',
+        'TAB 4',
+        Icons.layers_outlined,
+        () => telemetry.switchTabByKey('experience'),
+      ),
+      (
+        'Go to Contact',
+        'TAB 5',
+        Icons.mail_outline,
+        () => telemetry.switchTabByKey('contact'),
+      ),
+      (
+        'Inspect: Gym Management App',
+        'PROJ 1',
+        Icons.fitness_center,
+        () => widget.onOpenProject(PortfolioData.projects[0]),
+      ),
+      (
+        'Inspect: Pandit Booking & Pooja Samagri',
+        'PROJ 2',
+        Icons.temple_hindu_outlined,
+        () => widget.onOpenProject(PortfolioData.projects[1]),
+      ),
+      (
+        'Inspect: Study Room Management App',
+        'PROJ 3',
+        Icons.menu_book_outlined,
+        () => widget.onOpenProject(PortfolioData.projects[2]),
+      ),
+      (
+        'Copy Email (${PortfolioData.email})',
+        'COPY',
+        Icons.content_copy,
+        () {
+          Clipboard.setData(const ClipboardData(text: PortfolioData.email));
+          telemetry.logEvent('CLIPBOARD: copied ${PortfolioData.email}');
+        },
+      ),
+      (
+        'Toggle Dark / Light Theme',
+        'THEME',
+        Icons.brightness_6_outlined,
+        widget.onToggleTheme,
+      ),
+    ];
+
+    final filtered = items
+        .where(
+          (i) =>
+              _query.isEmpty ||
+              i.$1.toLowerCase().contains(_query.toLowerCase()),
+        )
+        .toList();
 
     return Dialog(
-      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      backgroundColor: bg,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: widget.accentColor.withAlpha(120)),
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: primary.withAlpha(140)),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 480),
+        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 420),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: TextField(
-                controller: _searchController,
+                controller: _searchCtrl,
                 autofocus: true,
-                onChanged: (val) => setState(() => _query = val),
+                onChanged: (v) => setState(() => _query = v),
                 decoration: InputDecoration(
-                  hintText: 'Type a command, project, or action...',
-                  prefixIcon: Icon(Icons.search_rounded, color: widget.accentColor),
-                  suffixIcon: Container(
-                    margin: const EdgeInsets.all(8),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text('ESC', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ),
+                  hintText: 'Jump to section, project, or action...',
+                  prefixIcon: Icon(Icons.search, color: primary),
                   border: InputBorder.none,
                 ),
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, color: outline),
             Flexible(
               child: ListView.builder(
                 shrinkWrap: true,
                 itemCount: filtered.length,
-                itemBuilder: (context, index) {
-                  final item = filtered[index];
+                itemBuilder: (_, idx) {
+                  final entry = filtered[idx];
                   return ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: widget.accentColor.withAlpha(25),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(item.icon, size: 18, color: widget.accentColor),
-                    ),
+                    leading: Icon(entry.$3, color: primary, size: 20),
                     title: Text(
-                      item.title,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      entry.$1,
+                      style: const TextStyle(fontSize: 13.5),
                     ),
-                    subtitle: Text(
-                      item.subtitle,
-                      style: const TextStyle(fontSize: 12),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        item.shortcut,
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 11, fontWeight: FontWeight.bold),
+                    trailing: Text(
+                      entry.$2,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        color: primary,
                       ),
                     ),
                     onTap: () {
                       Navigator.of(context).pop();
-                      item.onExecute();
+                      entry.$4();
                     },
                   );
                 },

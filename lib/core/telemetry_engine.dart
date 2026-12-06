@@ -1,261 +1,158 @@
 import 'package:flutter/foundation.dart';
-
-enum LogChannel { uiEvent, localCache, cloudSync, systemAction }
-
-class TelemetryLog {
-  final DateTime timestamp;
-  final LogChannel channel;
-  final String action;
-  final String detail;
-  final String latency;
-  final String payloadSize;
-
-  TelemetryLog({
-    required this.timestamp,
-    required this.channel,
-    required this.action,
-    required this.detail,
-    required this.latency,
-    required this.payloadSize,
-  });
-
-  String get formattedTime {
-    final h = timestamp.hour.toString().padLeft(2, '0');
-    final m = timestamp.minute.toString().padLeft(2, '0');
-    final s = timestamp.second.toString().padLeft(2, '0');
-    final ms = timestamp.millisecond.toString().padLeft(3, '0');
-    return '$h:$m:$s.$ms';
-  }
-
-  String get channelTag {
-    switch (channel) {
-      case LogChannel.uiEvent:
-        return 'UI_EVENT   ';
-      case LogChannel.localCache:
-        return 'DART_CACHE ';
-      case LogChannel.cloudSync:
-        return 'CLOUD_NODE ';
-      case LogChannel.systemAction:
-        return 'SYS_ACTION ';
-    }
-  }
-}
+import '../data/portfolio_data.dart';
 
 class TelemetryEngine extends ChangeNotifier {
   static final TelemetryEngine instance = TelemetryEngine._internal();
+
   TelemetryEngine._internal() {
-    log(
-      channel: LogChannel.localCache,
-      action: 'BootstrapPortfolioHeap()',
-      detail: 'Loaded 3 flagship projects & 4 skill domains into RAM',
-      latency: '0.3ms',
-      payloadSize: '14.2 KB',
-    );
-    log(
-      channel: LogChannel.cloudSync,
-      action: 'Firestore.connect("portfolio_live")',
-      detail: 'Edge telemetry & visitor reaction stream ready',
-      latency: '28.0ms',
-      payloadSize: '1.1 KB',
-    );
+    _logs.addAll([
+      '[boot] portfolio_shell mounted (1.1ms)',
+      '[auth] public_telemetry_mode = true',
+    ]);
   }
 
-  bool _isXrayMode = false;
-  bool get isXrayMode => _isXrayMode;
+  static const List<String> tabKeys = [
+    'overview',
+    'projects',
+    'lab',
+    'experience',
+    'contact',
+  ];
 
-  bool _isQuickScanMode = false;
-  bool get isQuickScanMode => _isQuickScanMode;
-
-  int _activeTabIndex = 0;
-  int get activeTabIndex => _activeTabIndex;
-
-  String _activePipelineNode = 'DART_CACHE';
-  String get activePipelineNode => _activePipelineNode;
-
-  int _respectCount = 128;
-  int get respectCount => _respectCount;
-  bool _hasUpvoted = false;
-  bool get hasUpvoted => _hasUpvoted;
-
-  int _totalOperations = 2;
-  int get totalOperations => _totalOperations;
-
-  final List<TelemetryLog> _logs = [];
-  List<TelemetryLog> get logs => List.unmodifiable(_logs);
-
-  static const List<String> tabNames = [
+  static const List<String> tabLabels = [
     'Overview',
-    'Projects',
-    'Architecture',
+    'Projects (3)',
+    'Lab',
+    'Experience',
     'Contact',
   ];
 
-  void toggleXrayMode({String trigger = 'Shortcut Ctrl+B'}) {
-    _isXrayMode = !_isXrayMode;
-    log(
-      channel: LogChannel.systemAction,
-      action: 'XRayMode.set(${_isXrayMode ? "MACHINE_VIEW" : "DESIGN_UI"})',
-      detail: 'Triggered via $trigger',
-      latency: '0.1ms',
-      payloadSize: '64 B',
-    );
-    notifyListeners();
-  }
+  static const Map<String, String> handlerSnippets = {
+    'overview':
+        'async function loadOverview() {\n  return cache.getOrSet("pranjal:metrics", 60, () => db.metrics());\n}',
+    'projects':
+        'function filterProjects(list, type) {\n  return type === "all" ? list : list.filter(p => p.type === type);\n}',
+    'lab':
+        'function toggleSeat(seatId) {\n  state.seats[seatId] = !state.seats[seatId];\n  emitTelemetry("SEAT_MUTATION", seatId);\n}',
+    'experience':
+        'const stack = { mobile: ["Flutter", "RN"], web: ["Next.js", "Node"] };',
+    'contact':
+        'navigator.clipboard.writeText("sample@gmail.com");',
+  };
 
-  void toggleQuickScanMode() {
-    _isQuickScanMode = !_isQuickScanMode;
-    log(
-      channel: LogChannel.uiEvent,
-      action: 'JudgeQuickScan.toggle($_isQuickScanMode)',
-      detail: _isQuickScanMode
-          ? 'Condensed dashboard into 30-second executive brief'
-          : 'Restored full interactive Bento workspace',
-      latency: '0.2ms',
-      payloadSize: '128 B',
-    );
-    notifyListeners();
-  }
+  int _activeTabIndex = 0;
+  int get activeTabIndex => _activeTabIndex;
+  String get activeTabKey => tabKeys[_activeTabIndex];
 
-  void setTab(int index) {
-    if (_activeTabIndex == index) return;
-    _activeTabIndex = index;
-    _activePipelineNode = 'DART_CACHE';
-    log(
-      channel: LogChannel.uiEvent,
-      action: 'IndexedStack.switchTab(index: $index)',
-      detail: 'Mounted "${tabNames[index]}" directly from memory (0 network calls)',
-      latency: '0.15ms',
-      payloadSize: '0 KB',
-    );
-    notifyListeners();
-  }
+  bool _backendMode = false;
+  bool get backendMode => _backendMode;
 
-  void toggleRespect() {
-    _hasUpvoted = !_hasUpvoted;
-    _respectCount += _hasUpvoted ? 1 : -1;
-    _activePipelineNode = 'CLOUD_NODE';
-    log(
-      channel: LogChannel.cloudSync,
-      action: 'Firestore.doc("metrics/appreciations").update(${_hasUpvoted ? "+1" : "-1"})',
-      detail: 'Optimistic UI updated in 0.1ms | Live count: $_respectCount',
-      latency: '31.4ms',
-      payloadSize: '256 B',
-    );
-    notifyListeners();
-  }
+  String _projectFilter = 'all';
+  String get projectFilter => _projectFilter;
 
-  Future<void> simulateBackendPacket() async {
-    _activePipelineNode = 'UI_TRIGGER';
-    log(
-      channel: LogChannel.uiEvent,
-      action: 'DiagnosticPing.dispatch()',
-      detail: 'Initiating end-to-end state & cloud pipeline verification',
-      latency: '0.1ms',
-      payloadSize: '120 B',
-    );
-    notifyListeners();
+  String? _drawerProjectId;
+  String? get drawerProjectId => _drawerProjectId;
 
-    await Future.delayed(const Duration(milliseconds: 180));
-    _activePipelineNode = 'DART_CACHE';
-    log(
-      channel: LogChannel.localCache,
-      action: 'MemoryStore.verifyIntegrity()',
-      detail: 'Verified 3 projects, routes & theme tokens in Dart Isolate',
-      latency: '0.4ms',
-      payloadSize: '14.2 KB',
-    );
-    notifyListeners();
+  // Interactive Lab: Study Room Seats
+  final List<StudySeat> seats = [
+    StudySeat(id: 'A1', isOccupied: true),
+    StudySeat(id: 'A2', isOccupied: false),
+    StudySeat(id: 'A3', isOccupied: true),
+    StudySeat(id: 'B1', isOccupied: false),
+    StudySeat(id: 'B2', isOccupied: false),
+    StudySeat(id: 'B3', isOccupied: true),
+  ];
 
-    await Future.delayed(const Duration(milliseconds: 220));
-    _activePipelineNode = 'CLOUD_NODE';
-    log(
-      channel: LogChannel.cloudSync,
-      action: 'CloudEdge.acknowledge(200 OK)',
-      detail: 'Roundtrip verified • Zero dropped frames • Ready for demo',
-      latency: '24.8ms',
-      payloadSize: '512 B',
-    );
-    notifyListeners();
-  }
+  int get seatsOccupied => seats.where((s) => s.isOccupied).length;
 
-  Future<void> submitContactMessage({
-    required String senderName,
-    required String senderEmail,
-    required String message,
-  }) async {
-    _activePipelineNode = 'CLOUD_NODE';
-    log(
-      channel: LogChannel.cloudSync,
-      action: 'Firestore.collection("inquiries").add()',
-      detail: 'Payload from "$senderName" ($senderEmail) • ${message.length} chars',
-      latency: '36.2ms',
-      payloadSize: '${(message.length + 96)} B',
-    );
-    notifyListeners();
-    await Future.delayed(const Duration(milliseconds: 350));
-  }
+  // Interactive Lab: API Latency Benchmark
+  String _latencyReadout = 'Idle';
+  String get latencyReadout => _latencyReadout;
 
-  void log({
-    required LogChannel channel,
-    required String action,
-    required String detail,
-    required String latency,
-    required String payloadSize,
-  }) {
-    _totalOperations++;
-    if (channel == LogChannel.localCache) _activePipelineNode = 'DART_CACHE';
-    if (channel == LogChannel.cloudSync) _activePipelineNode = 'CLOUD_NODE';
-    if (channel == LogChannel.systemAction) _activePipelineNode = 'SYS_BRIDGE';
+  String _latencyMs = '-- ms';
+  String get latencyMs => _latencyMs;
 
-    _logs.insert(
-      0,
-      TelemetryLog(
-        timestamp: DateTime.now(),
-        channel: channel,
-        action: action,
-        detail: detail,
-        latency: latency,
-        payloadSize: payloadSize,
-      ),
-    );
-    if (_logs.length > 60) {
+  double _latencyBarFraction = 0.0;
+  double get latencyBarFraction => _latencyBarFraction;
+
+  final List<String> _logs = [];
+  List<String> get logs => List.unmodifiable(_logs);
+
+  void logEvent(String message) {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final ss = now.second.toString().padLeft(2, '0');
+    _logs.insert(0, '[$hh:$mm:$ss] $message');
+    if (_logs.length > 14) {
       _logs.removeLast();
     }
     notifyListeners();
   }
 
-  void clearLogs() {
-    _logs.clear();
-    log(
-      channel: LogChannel.systemAction,
-      action: 'TelemetryBuffer.flush()',
-      detail: 'Cleared ring buffer by user command',
-      latency: '0.05ms',
-      payloadSize: '0 B',
+  void toggleBackendMode() {
+    _backendMode = !_backendMode;
+    logEvent(
+      _backendMode
+          ? 'MODE: CTRL+B -> MACHINE_INSPECTOR_ON'
+          : 'MODE: CTRL+B -> UI_MODE',
     );
   }
 
-  Map<String, dynamic> exportLiveStateSnapshot({
-    required bool isDarkMode,
-    required String accentHex,
-  }) {
+  void switchTabByIndex(int index) {
+    if (index < 0 || index >= tabKeys.length) return;
+    _activeTabIndex = index;
+    logEvent('ROUTE: /${tabKeys[index]} (0.9ms)');
+  }
+
+  void switchTabByKey(String key) {
+    final idx = tabKeys.indexOf(key);
+    if (idx != -1) {
+      switchTabByIndex(idx);
+    }
+  }
+
+  void setProjectFilter(String filter) {
+    _projectFilter = filter;
+    logEvent('FILTER: projects=$filter');
+  }
+
+  void setDrawerProject(String? id) {
+    _drawerProjectId = id;
+    if (id != null) {
+      logEvent('DRAWER: inspect $id');
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void toggleSeat(int index) {
+    final seat = seats[index];
+    seat.isOccupied = !seat.isOccupied;
+    logEvent('SEAT: ${seat.id} -> ${seat.isOccupied ? "OCCUPIED" : "FREE"}');
+  }
+
+  void runColdDbQuery() {
+    _latencyReadout = 'Cold DB';
+    _latencyMs = '44 ms';
+    _latencyBarFraction = 0.78;
+    logEvent('BENCHMARK: Postgres cold read 44ms');
+  }
+
+  void runRedisCacheHit() {
+    _latencyReadout = 'Redis Hit';
+    _latencyMs = '3 ms';
+    _latencyBarFraction = 0.12;
+    logEvent('BENCHMARK: Redis cache hit 3ms');
+  }
+
+  Map<String, dynamic> buildStatePayload({required bool isDarkMode}) {
     return {
-      'engine': 'Flutter Web CanvasKit / Skia (60 FPS)',
-      'mode': _isXrayMode ? 'BACKEND_XRAY_MACHINE' : 'DESIGNER_BENTO_UI',
-      'developer': 'Sample Testing',
-      'activeRoute': '/${tabNames[_activeTabIndex].toLowerCase()}',
-      'judgeQuickScan': _isQuickScanMode,
-      'themeState': {
-        'darkMode': isDarkMode,
-        'accentToken': accentHex,
-      },
-      'telemetryMetrics': {
-        'totalRecordedOps': _totalOperations,
-        'localCacheHitRate': '98.4%',
-        'averageLocalLatency': '0.18ms',
-        'cloudNodeStatus': 'CONNECTED (asia-south1)',
-        'liveAppreciations': _respectCount,
-      },
+      'tab': activeTabKey,
+      'theme': isDarkMode ? 'dark' : 'light',
+      'backendMode': _backendMode,
+      'filter': _projectFilter,
+      'seatsOccupied': seatsOccupied,
     };
   }
 }

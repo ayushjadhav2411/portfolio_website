@@ -1,25 +1,20 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../core/telemetry_engine.dart';
 import '../data/portfolio_data.dart';
-import '../widgets/command_palette.dart';
 import '../widgets/project_drawer.dart';
 import '../widgets/xray_machine_view.dart';
 
 class DashboardScreen extends StatefulWidget {
   final bool isDarkMode;
-  final Color accentColor;
-  final List<Color> availableAccents;
   final VoidCallback onToggleTheme;
-  final ValueChanged<Color> onChangeAccent;
 
   const DashboardScreen({
     super.key,
     required this.isDarkMode,
-    required this.accentColor,
-    required this.availableAccents,
     required this.onToggleTheme,
-    required this.onChangeAccent,
   });
 
   @override
@@ -27,108 +22,100 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final Map<String, bool> _cardArchToggle = {};
-  final _nameCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
-  final _msgCtrl = TextEditingController();
-  bool _sendingMsg = false;
+  bool _topEmailCopied = false;
+  bool _cardEmailCopied = false;
 
-  void _openCommandPalette() {
-    showDialog(
-      context: context,
-      builder: (_) => CommandPaletteDialog(
-        accentColor: widget.accentColor,
-        onToggleTheme: widget.onToggleTheme,
-        onOpenProject: _openProjectDrawer,
-      ),
+  void _copyEmail({required bool isTopButton}) {
+    Clipboard.setData(const ClipboardData(text: PortfolioData.email));
+    TelemetryEngine.instance.logEvent(
+      'CLIPBOARD: copied ${PortfolioData.email}',
     );
+    setState(() {
+      if (isTopButton) {
+        _topEmailCopied = true;
+      } else {
+        _cardEmailCopied = true;
+      }
+    });
+    Future.delayed(const Duration(milliseconds: 1800), () {
+      if (!mounted) return;
+      setState(() {
+        if (isTopButton) {
+          _topEmailCopied = false;
+        } else {
+          _cardEmailCopied = false;
+        }
+      });
+    });
   }
 
   void _openProjectDrawer(ProjectItem project) {
+    TelemetryEngine.instance.setDrawerProject(project.id);
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Project Details',
-      barrierColor: Colors.black54,
+      barrierLabel: 'Project Architecture Drawer',
+      barrierColor: const Color(0xFF09100C).withAlpha(178),
       transitionDuration: const Duration(milliseconds: 220),
       pageBuilder: (_, __, ___) => ProjectDetailDrawer(project: project),
       transitionBuilder: (_, anim, __, child) {
-        final offset = Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero).animate(
-          CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
-        );
-        return SlideTransition(position: offset, child: child);
+        final slide = Tween<Offset>(
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic));
+        return SlideTransition(position: slide, child: child);
       },
     );
   }
 
-  void _copyToClipboard(String text, String label) {
-    Clipboard.setData(ClipboardData(text: text));
-    TelemetryEngine.instance.log(
-      channel: LogChannel.systemAction,
-      action: 'Clipboard.setData("$text")',
-      detail: 'Copied $label in 0.1ms (zero redirect)',
-      latency: '0.1ms',
-      payloadSize: '${text.length} B',
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$label copied: $text'),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _emailCtrl.dispose();
-    _msgCtrl.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final telemetry = TelemetryEngine.instance;
     final isDark = widget.isDarkMode;
-    final bgColor = isDark ? const Color(0xFF080C14) : const Color(0xFFF1F5F9);
-    final cardColor = isDark ? const Color(0xFF0F172A) : Colors.white;
-    final borderColor = isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
+    final bgSurface =
+        isDark ? const Color(0xFF0E1511) : const Color(0xFFF4FBF4);
+    final telemetry = TelemetryEngine.instance;
 
     return ListenableBuilder(
       listenable: telemetry,
       builder: (context, _) {
         return Scaffold(
-          backgroundColor: bgColor,
-          body: Column(
+          backgroundColor: bgSurface,
+          body: Stack(
             children: [
-              // Persistent Top App Shell
-              _buildTopAppBar(cardColor, borderColor, telemetry),
+              // .tech-stage Ambient Radial Glows + 40px Grid
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _TechStagePainter(isDarkMode: isDark),
+                ),
+              ),
 
-              // Main Content Area: Instant Switch between Designer UI and Ctrl+B Machine View
-              Expanded(
-                child: telemetry.isXrayMode
-                    ? XrayMachineView(
-                        accentColor: widget.accentColor,
-                        isDarkMode: widget.isDarkMode,
-                      )
-                    : Column(
+              // Main Workspace Column
+              Column(
+                children: [
+                  _buildTopCommandBar(isDark, telemetry),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal:
+                            MediaQuery.of(context).size.width >= 1024 ? 24 : 16,
+                        vertical:
+                            MediaQuery.of(context).size.width >= 1024 ? 24 : 16,
+                      ),
+                      child: Column(
                         children: [
-                          if (telemetry.isQuickScanMode)
-                            _buildJudgeQuickScanBanner(cardColor, borderColor),
-                          Expanded(
-                            child: IndexedStack(
-                              index: telemetry.activeTabIndex,
-                              children: [
-                                _buildOverviewTab(cardColor, borderColor, telemetry),
-                                _buildProjectsTab(cardColor, borderColor),
-                                _buildArchitectureTab(cardColor, borderColor),
-                                _buildContactTab(cardColor, borderColor, telemetry),
-                              ],
-                            ),
-                          ),
+                          // CTRL+B INLINE BACKEND / MACHINE INSPECTOR
+                          if (telemetry.backendMode) ...[
+                            XrayMachineView(isDarkMode: isDark),
+                            const SizedBox(height: 24),
+                          ],
+
+                          // Active Tab Panel
+                          _buildActiveTabPanel(isDark, telemetry),
                         ],
                       ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -137,934 +124,1847 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildTopAppBar(Color cardColor, Color borderColor, TelemetryEngine telemetry) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(
-        color: cardColor,
-        border: Border(bottom: BorderSide(color: borderColor)),
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1280),
-          child: Wrap(
-            spacing: 14,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              // Brand Identity + Navigation Tabs
-              Wrap(
-                spacing: 16,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: widget.accentColor,
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: const Text(
-                          'ST',
-                          style: TextStyle(fontWeight: FontWeight.w900, color: Colors.black, fontSize: 14),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            PortfolioData.developerName,
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                          ),
-                          Text(
-                            PortfolioData.roleTitle,
-                            style: TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  if (!telemetry.isXrayMode)
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: widget.isDarkMode ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: List.generate(TelemetryEngine.tabNames.length, (index) {
-                          final active = telemetry.activeTabIndex == index;
-                          return InkWell(
-                            onTap: () => telemetry.setTab(index),
-                            borderRadius: BorderRadius.circular(7),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 160),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: active ? widget.accentColor : Colors.transparent,
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              child: Text(
-                                TelemetryEngine.tabNames[index],
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: active ? FontWeight.bold : FontWeight.w500,
-                                  color: active ? Colors.black : null,
-                                ),
-                              ),
-                            ),
-                          );
-                        }),
-                      ),
-                    ),
-                ],
-              ),
+  Widget _buildTopCommandBar(bool isDark, TelemetryEngine telemetry) {
+    final primary = isDark ? const Color(0xFF4EDEA3) : const Color(0xFF006C49);
+    final onPrimary = isDark ? const Color(0xFF003824) : Colors.white;
+    final onSurface =
+        isDark ? const Color(0xFFDDE4DD) : const Color(0xFF161D19);
+    final onSurfaceVariant =
+        isDark ? const Color(0xFFBBCABF) : const Color(0xFF3C4A42);
+    final outlineVariant =
+        isDark ? const Color(0xFF3C4A42) : const Color(0xFFBBCABF);
+    final screenW = MediaQuery.of(context).size.width;
 
-              // Action Controls: Ctrl+B X-Ray, Judge Quick-Scan, Ctrl+K, Theme
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  // Signature Ctrl + B Backend X-Ray Button
-                  InkWell(
-                    onTap: () => telemetry.toggleXrayMode(trigger: 'Top Bar Button'),
-                    borderRadius: BorderRadius.circular(9),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: telemetry.isXrayMode
-                            ? widget.accentColor
-                            : widget.accentColor.withAlpha(26),
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: widget.accentColor),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.terminal_rounded,
-                            size: 16,
-                            color: telemetry.isXrayMode ? Colors.black : widget.accentColor,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            telemetry.isXrayMode ? 'Exit X-Ray (Ctrl+B)' : 'Backend X-Ray (Ctrl+B)',
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: telemetry.isXrayMode ? Colors.black : widget.accentColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Judge Quick-Scan Toggle
-                  if (!telemetry.isXrayMode)
-                    OutlinedButton.icon(
-                      onPressed: telemetry.toggleQuickScanMode,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: telemetry.isQuickScanMode ? widget.accentColor : null,
-                        side: BorderSide(
-                          color: telemetry.isQuickScanMode ? widget.accentColor : borderColor,
-                        ),
-                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-                      ),
-                      icon: const Icon(Icons.bolt_rounded, size: 16),
-                      label: Text(
-                        telemetry.isQuickScanMode ? 'Quick-Scan: ON' : 'Judge Quick-Scan',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-
-                  // Ctrl+K Command Palette Trigger
-                  OutlinedButton.icon(
-                    onPressed: _openCommandPalette,
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: borderColor),
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-                    ),
-                    icon: const Icon(Icons.search_rounded, size: 16),
-                    label: const Text('Ctrl+K', style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
-                  ),
-
-                  // Dark / Light Theme Switch
-                  IconButton(
-                    tooltip: 'Toggle Dark / Light Mode',
-                    onPressed: widget.onToggleTheme,
-                    icon: Icon(widget.isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded, size: 20),
-                  ),
-                ],
-              ),
-            ],
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 64),
+          padding: EdgeInsets.symmetric(
+            horizontal: screenW >= 1024 ? 40 : 20,
+            vertical: 10,
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildJudgeQuickScanBanner(Color cardColor, Color borderColor) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: BoxDecoration(
-        color: widget.accentColor.withAlpha(22),
-        border: Border(bottom: BorderSide(color: widget.accentColor.withAlpha(110))),
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1280),
-          child: Wrap(
-            spacing: 16,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          decoration: BoxDecoration(
+            color: (isDark
+                    ? const Color(0xFF0E1511)
+                    : const Color(0xFFF4FBF4))
+                .withAlpha(isDark ? 90 : 120),
+            border: Border(
+              bottom: BorderSide(color: outlineVariant.withAlpha(153)),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              // Left: P_ Square Badge + ~/pranjal-dev/<tab> Breadcrumb
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.verified_rounded, color: widget.accentColor, size: 20),
-                  const SizedBox(width: 10),
-                  const Text(
-                    '30-SEC JUDGE BRIEF: 3 Shipped Apps (Gym SaaS, Poojari & Samagri Commerce, Study Room Seat Telemetry) • Built 100% in Flutter',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                ],
-              ),
-              ElevatedButton.icon(
-                onPressed: () => _copyToClipboard(PortfolioData.email, 'Developer Email'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: widget.accentColor,
-                  foregroundColor: Colors.black,
-                ),
-                icon: const Icon(Icons.copy_rounded, size: 15),
-                label: const Text('1-Click Copy Email', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOverviewTab(Color cardColor, Color borderColor, TelemetryEngine telemetry) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1280),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Top Bento Row: Hero Card + Live Telemetry & Sandbox Card
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth > 900;
-                  final heroCard = _buildHeroBentoCard(cardColor, borderColor, telemetry);
-                  final sandboxCard = _buildSandboxBentoCard(cardColor, borderColor, telemetry);
-
-                  if (isWide) {
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(flex: 3, child: heroCard),
-                          const SizedBox(width: 18),
-                          Expanded(flex: 2, child: sandboxCard),
-                        ],
+                  Container(
+                    width: 32,
+                    height: 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: primary,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      PortfolioData.brandMark,
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: onPrimary,
                       ),
-                    );
-                  }
-                  return Column(
-                    children: [
-                      heroCard,
-                      const SizedBox(height: 18),
-                      sandboxCard,
-                    ],
-                  );
-                },
-              ),
-
-              const SizedBox(height: 22),
-
-              // Featured Projects Section Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Featured Production Builds',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                    ),
                   ),
-                  TextButton.icon(
-                    onPressed: () => telemetry.setTab(1),
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                    label: const Text('Open Full Case Studies'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // 3 Flagship Projects Bento Grid
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final cols = constraints.maxWidth > 960
-                      ? 3
-                      : constraints.maxWidth > 620
-                          ? 2
-                          : 1;
-                  final itemWidth = (constraints.maxWidth - (cols - 1) * 18) / cols;
-                  return Wrap(
-                    spacing: 18,
-                    runSpacing: 18,
-                    children: PortfolioData.projects
-                        .map(
-                          (proj) => SizedBox(
-                            width: itemWidth,
-                            child: _buildProjectBentoCard(proj, cardColor, borderColor),
-                          ),
-                        )
-                        .toList(),
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeroBentoCard(Color cardColor, Color borderColor, TelemetryEngine telemetry) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Live Availability Pill
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF00E5A0).withAlpha(25),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF00E5A0).withAlpha(110)),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.circle, size: 9, color: Color(0xFF00E5A0)),
-                    SizedBox(width: 7),
+                  if (screenW >= 1200) ...[
+                    const SizedBox(width: 12),
                     Text(
-                      PortfolioData.statusBadge,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF00E5A0)),
+                      '${PortfolioData.breadcrumbRoot}/${telemetry.activeTabKey}',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        color: onSurfaceVariant,
+                      ),
                     ),
                   ],
+                ],
+              ),
+
+              // Center: Crystal Glass Navigation Tabs
+              Flexible(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List.generate(
+                      TelemetryEngine.tabLabels.length,
+                      (index) {
+                        final isActive = telemetry.activeTabIndex == index;
+                        return Padding(
+                          padding: EdgeInsets.only(
+                            right: index == TelemetryEngine.tabLabels.length - 1
+                                ? 0
+                                : 8,
+                          ),
+                          child: _GlassTabButton(
+                            isDarkMode: isDark,
+                            isActive: isActive,
+                            onTap: () => telemetry.switchTabByIndex(index),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
+                            child: Text(
+                              TelemetryEngine.tabLabels[index],
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.2,
+                                color: isActive ? primary : onSurface,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Hi, I\'m ${PortfolioData.developerName}.',
-                style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: -0.5),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '${PortfolioData.roleTitle} — Building Fast, Transparent Software',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: widget.accentColor),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                PortfolioData.bio,
-                style: TextStyle(fontSize: 14.5, height: 1.55, color: Color(0xFF94A3B8)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Key Metrics Strip
-              Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                children: PortfolioData.highlightStats
-                    .map(
-                      (s) => Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: widget.isDarkMode ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(10),
+
+              // Right: Backend Mode (Ctrl+B), Theme Toggle, Copy Email CTA
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _GlassTabButton(
+                    isDarkMode: isDark,
+                    isActive: telemetry.backendMode,
+                    onTap: telemetry.toggleBackendMode,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.memory, size: 16, color: primary),
+                        if (screenW >= 640) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            telemetry.backendMode
+                                ? 'Exit X-Ray'
+                                : 'Backend Mode',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: onSurface,
+                            ),
+                          ),
+                        ],
+                        if (screenW >= 820) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (isDark
+                                      ? const Color(0xFF2F3632)
+                                      : const Color(0xFFDDE4DD))
+                                  .withAlpha(180),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'Ctrl+B',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                color: onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  _GlassTabButton(
+                    isDarkMode: isDark,
+                    isActive: false,
+                    onTap: widget.onToggleTheme,
+                    width: 36,
+                    height: 36,
+                    padding: EdgeInsets.zero,
+                    child: Icon(
+                      isDark ? Icons.light_mode : Icons.dark_mode,
+                      size: 16,
+                      color: onSurface,
+                    ),
+                  ),
+                  if (screenW >= 640) ...[
+                    const SizedBox(width: 10),
+                    InkWell(
+                      onTap: () => _copyEmail(isTopButton: true),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        decoration: BoxDecoration(
+                          color: primary,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(s['value']!, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                            Text(s['label']!, style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                            Icon(
+                              Icons.content_copy,
+                              size: 15,
+                              color: onPrimary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _topEmailCopied ? 'Copied!' : 'Copy Email',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.2,
+                                color: onPrimary,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    )
-                    .toList(),
-              ),
-              const SizedBox(height: 18),
-              // Low-Load Instant Action Buttons
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  ElevatedButton.icon(
-                    onPressed: () => telemetry.setTab(1),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: widget.accentColor,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                     ),
-                    icon: const Icon(Icons.rocket_launch_rounded, size: 18),
-                    label: const Text('Explore 3 Projects', style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _copyToClipboard(PortfolioData.email, 'Email'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    ),
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: const Text('Copy Email'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: telemetry.toggleRespect,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: telemetry.hasUpvoted ? widget.accentColor : null,
-                      side: BorderSide(color: telemetry.hasUpvoted ? widget.accentColor : borderColor),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                    ),
-                    icon: Icon(
-                      telemetry.hasUpvoted ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      size: 17,
-                      color: telemetry.hasUpvoted ? widget.accentColor : null,
-                    ),
-                    label: Text('Upvote (${telemetry.respectCount})'),
-                  ),
+                  ],
                 ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildSandboxBentoCard(Color cardColor, Color borderColor, TelemetryEngine telemetry) {
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: borderColor),
+  Widget _buildActiveTabPanel(bool isDark, TelemetryEngine telemetry) {
+    switch (telemetry.activeTabKey) {
+      case 'projects':
+        return _buildProjectsPanel(isDark, telemetry);
+      case 'lab':
+        return _buildLabPanel(isDark, telemetry);
+      case 'experience':
+        return _buildExperiencePanel(isDark);
+      case 'contact':
+        return _buildContactPanel(isDark);
+      case 'overview':
+      default:
+        return _buildOverviewHeroPanel(isDark, telemetry);
+    }
+  }
+
+  // TAB 1: OVERVIEW (Full-Screen Frosted Glass Hero Card)
+  Widget _buildOverviewHeroPanel(bool isDark, TelemetryEngine telemetry) {
+    final primary = isDark ? const Color(0xFF4EDEA3) : const Color(0xFF006C49);
+    final onSurface =
+        isDark ? const Color(0xFFDDE4DD) : const Color(0xFF161D19);
+    final onSurfaceVariant =
+        isDark ? const Color(0xFFBBCABF) : const Color(0xFF3C4A42);
+    final screenH = MediaQuery.of(context).size.height;
+    final screenW = MediaQuery.of(context).size.width;
+    final isDesktop = screenW >= 1024;
+
+    final heroMinHeight = (screenH - 112).clamp(620.0, 960.0);
+    final heroTitleSize = (screenW * 0.068).clamp(48.0, 84.0);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1140),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // .hero-glow-backdrop::before ambient green halo
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _HeroBackdropGlowPainter(isDarkMode: isDark),
+              ),
+            ),
+
+            // .glass-hero Rounded 24px Frosted Container
+            ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 44, sigmaY: 44),
+                child: Container(
+                  width: double.infinity,
+                  constraints: BoxConstraints(minHeight: heroMinHeight),
+                  padding: EdgeInsets.all(isDesktop ? 48 : 32),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: isDark
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            stops: const [0.0, 0.45, 1.0],
+                            colors: [
+                              Colors.white.withAlpha(32),
+                              Colors.white.withAlpha(8),
+                              const Color(0xFF4EDEA3).withAlpha(20),
+                            ],
+                          )
+                        : LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Colors.white.withAlpha(155),
+                              Colors.white.withAlpha(80),
+                            ],
+                          ),
+                    border: Border.all(
+                      width: 1.4,
+                      color: isDark
+                          ? Colors.white.withAlpha(85)
+                          : Colors.white.withAlpha(230),
+                    ),
+                  ),
+                  child: Column(
+                    // Shifts content to upper side instead of vertical center
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isDesktop)
+                        Row(
+                          // Aligns text block to upper-left while keeping balanced breathing room
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              flex: 6,
+                              child: Padding(
+                                // Adjust top/left values here if you want more/less corner spacing
+                                padding: const EdgeInsets.only(top: 30, left: 12),
+                                child: _buildHeroIdentityBlock(
+                                  primary: primary,
+                                  onSurface: onSurface,
+                                  onSurfaceVariant: onSurfaceVariant,
+                                  heroTitleSize: heroTitleSize,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 6,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 24, right: 32),
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: _buildRobotMascot(
+                                    // 👇 ROBOT SIZE (Desktop): 490 on wide screens, 430 on laptops
+                                    height: screenW >= 1280 ? 490 : 430,
+                                    primary: primary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, left: 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildHeroIdentityBlock(
+                                primary: primary,
+                                onSurface: onSurface,
+                                onSurfaceVariant: onSurfaceVariant,
+                                heroTitleSize: heroTitleSize,
+                              ),
+                              const SizedBox(height: 24),
+                              Center(
+                                child: _buildRobotMascot(
+                                  // 👇 ROBOT SIZE (Tablet / Mobile): 420 on tablet, 360 on phone
+                                  height: screenW >= 640 ? 420 : 360,
+                                  primary: primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'LIVE SYSTEM & THEME SANDBOX',
-                    style: TextStyle(fontFamily: 'monospace', fontSize: 11.5, fontWeight: FontWeight.bold),
+    );
+  }
+
+  Widget _buildHeroIdentityBlock({
+    required Color primary,
+    required Color onSurface,
+    required Color onSurfaceVariant,
+    required double heroTitleSize,
+  }) {
+    // Crisp White in Dark Mode, Dark Ink in Light Mode
+    final roleWhiteColor = widget.isDarkMode ? Colors.white : onSurface;
+    final onPrimary =
+        widget.isDarkMode ? const Color(0xFF003824) : Colors.white;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          PortfolioData.greetingLine,
+          style: GoogleFonts.spaceGrotesk(
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.3,
+            height: 1.3,
+            color: onSurface,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          PortfolioData.developerName.toUpperCase(),
+          style: GoogleFonts.spaceGrotesk(
+            fontSize: heroTitleSize,
+            fontWeight: FontWeight.w700,
+            height: 0.95,
+            letterSpacing: -0.04 * heroTitleSize,
+            color: primary,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          PortfolioData.roleSubtitle,
+          style: GoogleFonts.spaceGrotesk(
+            fontSize: 21,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+            color: roleWhiteColor,
+          ),
+        ),
+        const SizedBox(height: 14),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Text(
+            PortfolioData.bio,
+            style: GoogleFonts.spaceGrotesk(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w400,
+              height: 1.55,
+              color: onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(height: 26),
+
+        // Two Wide Action Buttons ("Let's Connect" & "Download My Resume")
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final connectBtn = InkWell(
+                onTap: () {
+                  TelemetryEngine.instance.switchTabByKey('contact');
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  decoration: BoxDecoration(
+                    color: primary,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: widget.accentColor.withAlpha(30),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '${telemetry.totalOperations} OPS LOGGED',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.bold,
-                        color: widget.accentColor,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.handshake_outlined,
+                        size: 18,
+                        color: onPrimary,
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Real-Time Accent Engine',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Restyle the entire compiled Flutter app in 0ms:',
-                style: TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                children: widget.availableAccents.map((c) {
-                  final selected = c.toARGB32() == widget.accentColor.toARGB32();
-                  return InkWell(
-                    onTap: () => widget.onChangeAccent(c),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: c,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: selected ? Colors.white : Colors.transparent,
-                          width: 2.5,
+                      const SizedBox(width: 8),
+                      Text(
+                        "Let's Connect",
+                        style: GoogleFonts.spaceGrotesk(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.1,
+                          color: onPrimary,
                         ),
                       ),
-                      child: selected ? const Icon(Icons.check, size: 16, color: Colors.black) : null,
+                    ],
+                  ),
+                ),
+              );
+
+              final resumeBtn = InkWell(
+                onTap: () {
+                  TelemetryEngine.instance.logEvent(
+                    'RESUME: download_resume clicked',
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text(
+                        'Resume download started (Pranjal_Resume.pdf)',
+                      ),
+                      backgroundColor: widget.isDarkMode
+                          ? const Color(0xFF1A211D)
+                          : const Color(0xFF006C49),
+                      duration: const Duration(seconds: 2),
                     ),
                   );
-                }).toList(),
-              ),
-            ],
+                },
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  decoration: BoxDecoration(
+                    color: widget.isDarkMode
+                        ? Colors.white.withAlpha(18)
+                        : Colors.white.withAlpha(190),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      width: 1.25,
+                      color: primary.withAlpha(165),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.download_rounded,
+                        size: 18,
+                        color: primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Download My Resume',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.spaceGrotesk(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.1,
+                            color: primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+
+              if (constraints.maxWidth >= 400) {
+                return Row(
+                  children: [
+                    Expanded(child: connectBtn),
+                    const SizedBox(width: 14),
+                    Expanded(child: resumeBtn),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  connectBtn,
+                  const SizedBox(height: 12),
+                  resumeBtn,
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(14),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRobotMascot({required double height, required Color primary}) {
+    return Stack(
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        // .robot-mascot-wrap::before dark radial shadow backdrop
+        Container(
+          width: height * 0.85,
+          height: height * 0.85,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [
+                const Color(0xFF030805).withAlpha(55),
+                const Color(0xFF040B07).withAlpha(20),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.44, 0.72],
+            ),
+          ),
+        ),
+        Image.asset(
+          PortfolioData.robotMascotAsset,
+          height: height,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Container(
+            width: 240,
+            height: height * 0.78,
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: const Color(0xFF06090F),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: widget.accentColor.withAlpha(90)),
+              color: const Color(0xFF09100C).withAlpha(190),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: primary.withAlpha(110)),
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                Icon(Icons.smart_toy_outlined, size: 64, color: primary),
+                const SizedBox(height: 12),
                 Text(
-                  'HONEST BACKEND INSPECTOR',
+                  'Place robot image at:\n${PortfolioData.robotMascotAsset}',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: widget.accentColor,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Want to see the live execution logs, memory cache & data pipeline running behind this UI?',
-                  style: TextStyle(fontSize: 12, color: Color(0xFFCBD5E1), height: 1.4),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () => telemetry.toggleXrayMode(trigger: 'Sandbox Card'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: widget.accentColor,
-                      foregroundColor: Colors.black,
-                    ),
-                    icon: const Icon(Icons.memory_rounded, size: 17),
-                    label: const Text(
-                      'Launch Backend X-Ray (Ctrl+B)',
-                      style: TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 12),
-                    ),
+                    color: primary,
                   ),
                 ),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildProjectBentoCard(ProjectItem proj, Color cardColor, Color borderColor) {
-    final showArch = _cardArchToggle[proj.id] ?? false;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  Widget _buildBottomContactInfo({
+    required Color onSurface,
+    required Color onSurfaceVariant,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(
+            text: 'E ',
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11,
+              color: onSurfaceVariant,
+            ),
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: proj.accentColor.withAlpha(28),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(proj.icon, color: proj.accentColor, size: 22),
-              ),
-              const Spacer(),
-              // Inline [UI | Arch] Toggle Switcher
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: widget.isDarkMode ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _miniTab('UI', !showArch, proj.accentColor, () {
-                      setState(() => _cardArchToggle[proj.id] = false);
-                    }),
-                    _miniTab('Arch', showArch, proj.accentColor, () {
-                      setState(() => _cardArchToggle[proj.id] = true);
-                    }),
-                  ],
-                ),
+              TextSpan(
+                text: PortfolioData.email,
+                style: TextStyle(color: onSurface),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Text(
-            proj.title,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            proj.category,
-            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: proj.accentColor),
-          ),
-          const SizedBox(height: 10),
-          if (!showArch) ...[
-            Text(
-              proj.tagline,
-              style: const TextStyle(fontSize: 13.5, height: 1.45, color: Color(0xFF94A3B8)),
+        ),
+        const SizedBox(height: 4),
+        Text.rich(
+          TextSpan(
+            text: 'S ',
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 11,
+              color: onSurfaceVariant,
             ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: proj.accentColor.withAlpha(20),
-                borderRadius: BorderRadius.circular(8),
+            children: [
+              TextSpan(
+                text: PortfolioData.stackLine,
+                style: TextStyle(color: onSurface),
               ),
-              child: Text(
-                proj.impactMetric,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ] else ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF06090F),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: proj.architectureNodes
-                    .map(
-                      (node) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          '→ $node',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 11,
-                            color: proj.accentColor,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: proj.techStack
-                .take(3)
-                .map(
-                  (t) => Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: widget.isDarkMode ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(t, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                  ),
-                )
-                .toList(),
+            ],
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => _openProjectDrawer(proj),
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('Inspect Case Study & Demo'),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _miniTab(String label, bool active, Color color, VoidCallback onTap) {
+  Widget _buildBottomBioAndLinks({
+    required Color primary,
+    required Color onSurface,
+    required TelemetryEngine telemetry,
+    required bool alignRight,
+  }) {
+    return Column(
+      crossAxisAlignment:
+          alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 16,
+          runSpacing: 8,
+          children: [
+            _quickJumpLink('/ Projects', primary, () {
+              telemetry.switchTabByKey('projects');
+            }),
+            _quickJumpLink('/ Lab', onSurface, () {
+              telemetry.switchTabByKey('lab');
+            }),
+            _quickJumpLink('/ Stack', onSurface, () {
+              telemetry.switchTabByKey('experience');
+            }),
+            _quickJumpLink('/ Contact', onSurface, () {
+              telemetry.switchTabByKey('contact');
+            }),
+          ],
+        ),
+      ],
+    );
+  } 
+
+  Widget _quickJumpLink(String text, Color color, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: active ? color : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            color: active ? Colors.black : null,
-          ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 11,
+          color: color,
         ),
       ),
     );
   }
 
-  Widget _buildProjectsTab(Color cardColor, Color borderColor) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1280),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Shipped Applications & Platforms', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              const Text(
-                'Switch any card between UI View and System Architecture, or open the interactive slide-over drawer.',
-                style: TextStyle(color: Color(0xFF94A3B8)),
-              ),
-              const SizedBox(height: 20),
-              ...PortfolioData.projects.map(
-                (p) => Padding(
-                  padding: const EdgeInsets.only(bottom: 18),
-                  child: _buildProjectBentoCard(p, cardColor, borderColor),
+  // TAB 2: PROJECTS & CASE STUDIES
+  Widget _buildProjectsPanel(bool isDark, TelemetryEngine telemetry) {
+    final primary = isDark ? const Color(0xFF4EDEA3) : const Color(0xFF006C49);
+    final onPrimary = isDark ? const Color(0xFF003824) : Colors.white;
+    final onSurface =
+        isDark ? const Color(0xFFDDE4DD) : const Color(0xFF161D19);
+    final onSurfaceVariant =
+        isDark ? const Color(0xFFBBCABF) : const Color(0xFF3C4A42);
+
+    final filteredProjects = PortfolioData.projects.where((p) {
+      if (telemetry.projectFilter == 'all') return true;
+      return p.category == telemetry.projectFilter;
+    }).toList();
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1152),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 16,
+              runSpacing: 16,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Projects & Case Studies',
+                      style: TextStyle(
+                        fontSize:
+                            MediaQuery.of(context).size.width >= 1024 ? 32 : 24,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.5,
+                        color: onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Filter by platform in memory—zero network round-trips.',
+                      style: TextStyle(fontSize: 14, color: onSurfaceVariant),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
-  Widget _buildArchitectureTab(Color cardColor, Color borderColor) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1280),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Tech Stack & Zero-Lag Engineering', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              const Text(
-                'Designed for instant interaction (<16ms frame times), offline resilience, and transparent state flow.',
-                style: TextStyle(color: Color(0xFF94A3B8)),
-              ),
-              const SizedBox(height: 20),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final cols = constraints.maxWidth > 860 ? 2 : 1;
-                  final w = (constraints.maxWidth - (cols - 1) * 18) / cols;
-                  return Wrap(
-                    spacing: 18,
-                    runSpacing: 18,
-                    children: PortfolioData.skillGroups
-                        .map(
-                          (g) => SizedBox(
-                            width: w,
-                            child: Container(
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: cardColor,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: borderColor),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(g.icon, color: widget.accentColor),
-                                      const SizedBox(width: 10),
-                                      Text(g.domain, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                                    ],
+                // Filter Tabs
+                _GlassSurface(
+                  isDarkMode: isDark,
+                  borderRadius: 12,
+                  padding: const EdgeInsets.all(4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _filterButton(
+                        label: 'All (3)',
+                        filterKey: 'all',
+                        isDark: isDark,
+                        primary: primary,
+                        onSurfaceVariant: onSurfaceVariant,
+                        telemetry: telemetry,
+                      ),
+                      const SizedBox(width: 4),
+                      _filterButton(
+                        label: 'Mobile Apps (2)',
+                        filterKey: 'mobile',
+                        isDark: isDark,
+                        primary: primary,
+                        onSurfaceVariant: onSurfaceVariant,
+                        telemetry: telemetry,
+                      ),
+                      const SizedBox(width: 4),
+                      _filterButton(
+                        label: 'Web Platforms (1)',
+                        filterKey: 'web',
+                        isDark: isDark,
+                        primary: primary,
+                        onSurfaceVariant: onSurfaceVariant,
+                        telemetry: telemetry,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            // 3-Column Responsive Grid
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth >= 960
+                    ? 3
+                    : constraints.maxWidth >= 640
+                        ? 2
+                        : 1;
+                final cardWidth =
+                    (constraints.maxWidth - (cols - 1) * 20) / cols;
+
+                return Wrap(
+                  spacing: 20,
+                  runSpacing: 20,
+                  children: filteredProjects.map((project) {
+                    return SizedBox(
+                      width: cardWidth,
+                      child: _GlassSurface(
+                        isDarkMode: isDark,
+                        borderRadius: 12,
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  project.indexLabel,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    color: primary,
                                   ),
-                                  const SizedBox(height: 14),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: g.skills
-                                        .map(
-                                          (s) => Chip(
-                                            label: Text(s, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
-                                          ),
-                                        )
-                                        .toList(),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  project.title,
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                    color: onSurface,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  project.tagline,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.5,
+                                    color: onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            Container(
+                              padding: const EdgeInsets.only(top: 12),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  top: BorderSide(
+                                    color: Colors.white.withAlpha(26),
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    project.latencyBadge,
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11,
+                                      color: onSurfaceVariant,
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: () => _openProjectDrawer(project),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: primary,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'Inspect',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: onPrimary,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                          ),
-                        )
-                        .toList(),
-                  );
-                },
-              ),
-            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterButton({
+    required String label,
+    required String filterKey,
+    required bool isDark,
+    required Color primary,
+    required Color onSurfaceVariant,
+    required TelemetryEngine telemetry,
+  }) {
+    final active = telemetry.projectFilter == filterKey;
+    return InkWell(
+      onTap: () => telemetry.setProjectFilter(filterKey),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: active
+              ? (isDark ? const Color(0xFF242C27) : Colors.white)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: active ? primary : onSurfaceVariant,
           ),
         ),
       ),
     );
   }
 
-  Widget _buildContactTab(Color cardColor, Color borderColor, TelemetryEngine telemetry) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: borderColor),
+  // TAB 3: ENGINEERING LAB
+  Widget _buildLabPanel(bool isDark, TelemetryEngine telemetry) {
+    final primary = isDark ? const Color(0xFF4EDEA3) : const Color(0xFF006C49);
+    final onPrimary = isDark ? const Color(0xFF003824) : Colors.white;
+    final surfaceLow =
+        isDark ? const Color(0xFF161D19) : const Color(0xFFEEF6EE);
+    final surfaceContainer =
+        isDark ? const Color(0xFF1A211D) : const Color(0xFFE8F0E9);
+    final surfaceHighest =
+        isDark ? const Color(0xFF2F3632) : const Color(0xFFDDE4DD);
+    final secondaryContainer =
+        isDark ? const Color(0xFF21523C) : const Color(0xFFB7EBCE);
+    final onSecondaryContainer =
+        isDark ? const Color(0xFF91C4A8) : const Color(0xFF3C6C54);
+    final onSurface =
+        isDark ? const Color(0xFFDDE4DD) : const Color(0xFF161D19);
+    final onSurfaceVariant =
+        isDark ? const Color(0xFFBBCABF) : const Color(0xFF3C4A42);
+    final outlineVariant =
+        isDark ? const Color(0xFF3C4A42) : const Color(0xFFBBCABF);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1152),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Engineering Lab',
+              style: TextStyle(
+                fontSize: MediaQuery.of(context).size.width >= 1024 ? 32 : 24,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.5,
+                color: onSurface,
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Direct Connect', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                const Text(
-                  'Send a message directly—every submission is also traced live inside the Ctrl+B Backend X-Ray terminal.',
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13.5),
-                ),
-                const SizedBox(height: 18),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => _copyToClipboard(PortfolioData.email, 'Email'),
-                      icon: const Icon(Icons.email_rounded, size: 17),
-                      label: const Text(PortfolioData.email),
+            const SizedBox(height: 4),
+            Text(
+              'Interactive zero-dependency demos. Every click updates the Ctrl + B telemetry stream.',
+              style: TextStyle(fontSize: 14, color: onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isDesktop = constraints.maxWidth >= 900;
+                final card1 = Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: surfaceLow,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Live Study Room Seat Map',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: onSurface,
+                            ),
+                          ),
+                          Text(
+                            '${telemetry.seatsOccupied} / 6 Occupied',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Click any desk to toggle live occupancy state.',
+                        style: TextStyle(fontSize: 14, color: onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 18),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 2.7,
+                        ),
+                        itemCount: telemetry.seats.length,
+                        itemBuilder: (_, idx) {
+                          final seat = telemetry.seats[idx];
+                          return InkWell(
+                            onTap: () => telemetry.toggleSeat(idx),
+                            borderRadius: BorderRadius.circular(4),
+                            child: Container(
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: seat.isOccupied
+                                    ? secondaryContainer
+                                    : surfaceContainer,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(color: outlineVariant),
+                              ),
+                              child: Text(
+                                '${seat.id} · ${seat.isOccupied ? "Busy" : "Free"}',
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 11,
+                                  color: seat.isOccupied
+                                      ? onSecondaryContainer
+                                      : onSurface,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                );
+
+                final card2 = Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: surfaceLow,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'API Cache vs. Cold DB Benchmark',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: onSurface,
+                            ),
+                          ),
+                          Text(
+                            telemetry.latencyReadout,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Compare PostgreSQL cold query vs. Redis edge cache response.',
+                        style: TextStyle(fontSize: 14, color: onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 18),
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: surfaceContainer,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: outlineVariant),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'GET /api/v1/members/checkin',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    color: onSurfaceVariant,
+                                  ),
+                                ),
+                                Text(
+                                  telemetry.latencyMs,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    color: primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                width: double.infinity,
+                                height: 8,
+                                color: surfaceHighest,
+                                alignment: Alignment.centerLeft,
+                                child: FractionallySizedBox(
+                                  widthFactor: telemetry.latencyBarFraction,
+                                  child: Container(
+                                    height: 8,
+                                    color: primary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        children: [
+                          InkWell(
+                            onTap: telemetry.runColdDbQuery,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: surfaceContainer,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: outlineVariant),
+                              ),
+                              child: Text(
+                                'Run Cold DB Query',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: onSurface,
+                                ),
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: telemetry.runRedisCacheHit,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primary,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'Run Redis Cache Hit',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: onPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+
+                if (isDesktop) {
+                  return IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: card1),
+                        const SizedBox(width: 24),
+                        Expanded(child: card2),
+                      ],
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => _copyToClipboard(PortfolioData.github, 'GitHub'),
-                      icon: const Icon(Icons.code_rounded, size: 17),
-                      label: const Text(PortfolioData.github),
+                  );
+                }
+                return Column(
+                  children: [
+                    card1,
+                    const SizedBox(height: 20),
+                    card2,
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // TAB 4: EXPERIENCE & ENGINEERING STACK
+  Widget _buildExperiencePanel(bool isDark) {
+    final primary = isDark ? const Color(0xFF4EDEA3) : const Color(0xFF006C49);
+    final surfaceLow =
+        isDark ? const Color(0xFF161D19) : const Color(0xFFEEF6EE);
+    final onSurface =
+        isDark ? const Color(0xFFDDE4DD) : const Color(0xFF161D19);
+    final onSurfaceVariant =
+        isDark ? const Color(0xFFBBCABF) : const Color(0xFF3C4A42);
+    final outlineVariant =
+        isDark ? const Color(0xFF3C4A42) : const Color(0xFFBBCABF);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1152),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Experience & Engineering Stack',
+              style: TextStyle(
+                fontSize: MediaQuery.of(context).size.width >= 1024 ? 32 : 24,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.5,
+                color: onSurface,
+              ),
+            ),
+            const SizedBox(height: 24),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final isDesktop = constraints.maxWidth >= 900;
+                final timelineCard = Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: surfaceLow,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Timeline',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ...List.generate(PortfolioData.timeline.length, (i) {
+                        final item = PortfolioData.timeline[i];
+                        final isFirst = i == 0;
+                        return Container(
+                          padding: EdgeInsets.only(bottom: isFirst ? 16 : 0),
+                          margin: EdgeInsets.only(bottom: isFirst ? 16 : 0),
+                          decoration: isFirst
+                              ? BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(color: outlineVariant),
+                                  ),
+                                )
+                              : null,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item['period']!,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 11,
+                                  color: primary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                item['role']!,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                item['detail']!,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  height: 1.5,
+                                  color: onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                );
+
+                final toolsCard = Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: surfaceLow,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tools I Ship With',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'MOBILE & UI',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    color: primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  PortfolioData.mobileUiTools,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.5,
+                                    color: onSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'BACKEND & DATA',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    color: primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  PortfolioData.backendDataTools,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    height: 1.5,
+                                    color: onSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+
+                if (isDesktop) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: timelineCard),
+                      const SizedBox(width: 24),
+                      Expanded(child: toolsCard),
+                    ],
+                  );
+                }
+                return Column(
+                  children: [
+                    timelineCard,
+                    const SizedBox(height: 20),
+                    toolsCard,
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // TAB 5: QUICK CONNECT
+  Widget _buildContactPanel(bool isDark) {
+    final primary = isDark ? const Color(0xFF4EDEA3) : const Color(0xFF006C49);
+    final onPrimary = isDark ? const Color(0xFF003824) : Colors.white;
+    final surfaceLow =
+        isDark ? const Color(0xFF161D19) : const Color(0xFFEEF6EE);
+    final surfaceContainer =
+        isDark ? const Color(0xFF1A211D) : const Color(0xFFE8F0E9);
+    final onSurface =
+        isDark ? const Color(0xFFDDE4DD) : const Color(0xFF161D19);
+    final onSurfaceVariant =
+        isDark ? const Color(0xFFBBCABF) : const Color(0xFF3C4A42);
+    final outlineVariant =
+        isDark ? const Color(0xFF3C4A42) : const Color(0xFFBBCABF);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1152),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Quick Connect',
+              style: TextStyle(
+                fontSize: MediaQuery.of(context).size.width >= 1024 ? 32 : 24,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.5,
+                color: onSurface,
+              ),
+            ),
+            const SizedBox(height: 24),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 576),
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: surfaceLow,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: outlineVariant),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Available for internships, freelance app/web builds, and hackathon collaborations.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.5,
+                        color: onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        InkWell(
+                          onTap: () => _copyEmail(isTopButton: false),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: primary,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.content_copy,
+                                  size: 16,
+                                  color: onPrimary,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _cardEmailCopied
+                                      ? 'Copied!'
+                                      : PortfolioData.email,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    color: onPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        _externalLinkChip(
+                          label: 'GitHub',
+                          url: PortfolioData.githubUrl,
+                          bg: surfaceContainer,
+                          border: outlineVariant,
+                          textCol: onSurface,
+                        ),
+                        _externalLinkChip(
+                          label: 'LinkedIn',
+                          url: PortfolioData.linkedinUrl,
+                          bg: surfaceContainer,
+                          border: outlineVariant,
+                          textCol: onSurface,
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Your Name / Organization',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _emailCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Your Email',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _msgCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Project Idea, Internship Role, or Judge Feedback',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: _sendingMsg
-                        ? null
-                        : () async {
-                            if (_nameCtrl.text.trim().isEmpty || _msgCtrl.text.trim().isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Please enter your name and message')),
-                              );
-                              return;
-                            }
-                            setState(() => _sendingMsg = true);
-                            await telemetry.submitContactMessage(
-                              senderName: _nameCtrl.text.trim(),
-                              senderEmail: _emailCtrl.text.trim().isEmpty ? 'visitor@demo.local' : _emailCtrl.text.trim(),
-                              message: _msgCtrl.text.trim(),
-                            );
-                            if (!mounted) return;
-                            setState(() {
-                              _sendingMsg = false;
-                              _nameCtrl.clear();
-                              _emailCtrl.clear();
-                              _msgCtrl.clear();
-                            });
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Dispatched! Press Ctrl+B to inspect the cloud packet log.'),
-                              ),
-                            );
-                          },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: widget.accentColor,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                    ),
-                    icon: const Icon(Icons.send_rounded, size: 18),
-                    label: Text(
-                      _sendingMsg ? 'Dispatching Packet...' : 'Dispatch Message',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _externalLinkChip({
+    required String label,
+    required String url,
+    required Color bg,
+    required Color border,
+    required Color textCol,
+  }) {
+    return InkWell(
+      onTap: () {
+        Clipboard.setData(ClipboardData(text: url));
+        TelemetryEngine.instance.logEvent('CLIPBOARD: copied $url');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$label URL copied: $url'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      },
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: border),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: textCol,
           ),
         ),
       ),
     );
   }
+}
+
+// Reusable Crystal Glass Tab Button (.glass-tab / .glass-tab-active)
+class _GlassTabButton extends StatelessWidget {
+  final bool isDarkMode;
+  final bool isActive;
+  final VoidCallback onTap;
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double? width;
+  final double? height;
+
+  const _GlassTabButton({
+    required this.isDarkMode,
+    required this.isActive,
+    required this.onTap,
+    required this.child,
+    required this.padding,
+    this.width,
+    this.height,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: Container(
+            width: width,
+            height: height,
+            padding: padding,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              gradient: isActive
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: isDarkMode
+                          ? [
+                              const Color(0xFF4EDEA3).withAlpha(64),
+                              const Color(0xFF10B981).withAlpha(23),
+                            ]
+                          : [
+                              const Color(0xFF10B981).withAlpha(56),
+                              const Color(0xFF10B981).withAlpha(20),
+                            ],
+                    )
+                  : LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: isDarkMode
+                          ? [
+                              Colors.white.withAlpha(28),
+                              Colors.white.withAlpha(8),
+                            ]
+                          : [
+                              Colors.white.withAlpha(184),
+                              Colors.white.withAlpha(107),
+                            ],
+                    ),
+              border: Border.all(
+                color: isActive
+                    ? (isDarkMode
+                        ? const Color(0xFF4EDEA3).withAlpha(115)
+                        : const Color(0xFF006C49).withAlpha(97))
+                    : (isDarkMode
+                        ? Colors.white.withAlpha(36)
+                        : const Color(0xFF006C49).withAlpha(36)),
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Reusable Frosted Glass Container for Project Cards & Filter Bar
+class _GlassSurface extends StatelessWidget {
+  final bool isDarkMode;
+  final double borderRadius;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  const _GlassSurface({
+    required this.isDarkMode,
+    required this.borderRadius,
+    required this.padding,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(borderRadius),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDarkMode
+                  ? [
+                      Colors.white.withAlpha(28),
+                      Colors.white.withAlpha(8),
+                    ]
+                  : [
+                      Colors.white.withAlpha(184),
+                      Colors.white.withAlpha(107),
+                    ],
+            ),
+            border: Border.all(
+              color: isDarkMode
+                  ? Colors.white.withAlpha(36)
+                  : const Color(0xFF006C49).withAlpha(36),
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+// CustomPainter replicating .tech-stage radial spotlights + 40px grid
+class _TechStagePainter extends CustomPainter {
+  final bool isDarkMode;
+
+  _TechStagePainter({required this.isDarkMode});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+
+    if (isDarkMode) {
+      final glows = [
+        (
+          Alignment(-0.84, -0.44),
+          0.36,
+          const Color(0xFF10B981).withAlpha(71),
+        ),
+        (
+          Alignment(-0.72, 0.44),
+          0.34,
+          const Color(0xFF4EDEA3).withAlpha(46),
+        ),
+        (
+          Alignment(0.16, -1.05),
+          0.68,
+          const Color(0xFF10B981).withAlpha(51),
+        ),
+        (
+          Alignment(0.76, -0.50),
+          0.45,
+          const Color(0xFF4EDEA3).withAlpha(26),
+        ),
+      ];
+
+      for (final g in glows) {
+        final paint = Paint()
+          ..shader = RadialGradient(
+            center: g.$1,
+            radius: g.$2,
+            colors: [g.$3, Colors.transparent],
+          ).createShader(rect);
+        canvas.drawRect(rect, paint);
+      }
+    } else {
+      final glows = [
+        (
+          Alignment(-0.84, -0.44),
+          0.36,
+          const Color(0xFF006C49).withAlpha(41),
+        ),
+        (
+          Alignment(0.16, -1.05),
+          0.68,
+          const Color(0xFF006C49).withAlpha(31),
+        ),
+      ];
+      for (final g in glows) {
+        final paint = Paint()
+          ..shader = RadialGradient(
+            center: g.$1,
+            radius: g.$2,
+            colors: [g.$3, Colors.transparent],
+          ).createShader(rect);
+        canvas.drawRect(rect, paint);
+      }
+    }
+
+    // 40px x 40px Grid Overlay
+    final gridPaint = Paint()
+      ..color = isDarkMode
+          ? const Color(0xFF4EDEA3).withAlpha(10)
+          : const Color(0xFF006C49).withAlpha(12)
+      ..strokeWidth = 1.0;
+
+    const step = 40.0;
+    for (double x = 0; x <= size.width; x += step) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (double y = 0; y <= size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TechStagePainter oldDelegate) =>
+      oldDelegate.isDarkMode != isDarkMode;
+}
+
+// CustomPainter replicating .hero-glow-backdrop::before
+class _HeroBackdropGlowPainter extends CustomPainter {
+  final bool isDarkMode;
+
+  _HeroBackdropGlowPainter({required this.isDarkMode});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!isDarkMode) return;
+    final rect = Rect.fromLTWH(-24, -24, size.width + 48, size.height + 48);
+    final paint1 = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.68, 0.04),
+        radius: 0.58,
+        colors: [
+          const Color(0xFF6EAF73).withAlpha(76),
+          const Color(0xFF10B981).withAlpha(36),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.45, 0.74],
+      ).createShader(rect);
+    canvas.drawRect(rect, paint1);
+  }
+
+  @override
+  bool shouldRepaint(covariant _HeroBackdropGlowPainter oldDelegate) =>
+      oldDelegate.isDarkMode != isDarkMode;
 }
